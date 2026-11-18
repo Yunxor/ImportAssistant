@@ -28,6 +28,8 @@
 
 支持 `-ProjectFile`、`-EngineDir`、`-Configuration DebugGame|Development`、`-DryRun`。独立模式仍启动 UE 5.8 进程，但只承载同一个助手界面，不依赖 PIE，不复刻第二套界面。配置、算法与编辑器内完全共用；资产名称按钮改为复制路径。
 
+启动期间 CMD 显示当前阶段和已耗时；工具窗口就绪后自动关闭 CMD，助手继续运行。启动失败时保留错误及日志路径；从已有终端调用会返回原终端。
+
 详细启动与保存边界见 [0.3 独立模式说明](G:/Projects/Perforce/WGame/Client/Plugins/ImportAssistant/Docs/ImportAssistant_V03_Standalone.md)。
 
 ## 主要能力
