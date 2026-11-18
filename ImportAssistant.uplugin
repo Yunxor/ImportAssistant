@@ -1,7 +1,7 @@
 {
     "FileVersion": 3,
-    "Version": 2,
-    "VersionName": "0.2.0",
+    "Version": 3,
+    "VersionName": "0.3.0",
     "FriendlyName": "Import Assistant",
     "Description": "Review and selectively reimport animation, static mesh and skeletal mesh assets sharing FBX sources.",
     "Category": "Editor",

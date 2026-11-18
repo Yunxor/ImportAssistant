@@ -13,6 +13,7 @@
 #include "Factories/FbxAnimSequenceImportData.h"
 #include "Misc/ScopeLock.h"
 #include "UObject/Package.h"
+#include "UObject/UObjectHash.h"
 
 namespace ImportAssistant
 {
@@ -27,6 +28,7 @@ void FReimportQueue::Start(const TArray<FRowPtr>& Rows, TSharedPtr<FReimportPlan
 {
     EndBatch();
     Plan = MoveTemp(ApprovedPlan);
+    BatchResult = {};
     Items.Reset();
     TSet<FSoftObjectPath> Seen;
     for (const FRowPtr& Row : Rows)
@@ -41,6 +43,7 @@ void FReimportQueue::Start(const TArray<FRowPtr>& Rows, TSharedPtr<FReimportPlan
     Next = 0;
     bCancel = false;
     StopReason.Reset();
+    StopOutcome = EUpdateOutcome::NotExecuted;
     bRunning = !Items.IsEmpty();
     if (!bRunning) { return; }
     DirtyHandle = UPackage::PackageMarkedDirtyEvent.AddLambda([this](UPackage* Package, bool)
@@ -52,7 +55,7 @@ void FReimportQueue::Start(const TArray<FRowPtr>& Rows, TSharedPtr<FReimportPlan
 
 void FReimportQueue::Cancel()
 {
-    if (bRunning && !bCancel) { bCancel = true; StopReason = TEXT("用户取消，未执行"); }
+    if (bRunning && !bCancel) { bCancel = true; BatchResult.bCancelled = true; StopOutcome = EUpdateOutcome::Cancelled; StopReason = TEXT("用户取消，未执行"); }
 }
 
 FString FReimportQueue::GetStatus() const
@@ -73,7 +76,13 @@ void FReimportQueue::Tick()
     }
     if (bCancel)
     {
-        for (; Next < Items.Num(); ++Next) { Items[Next]->Status = StopReason; }
+        for (; Next < Items.Num(); ++Next)
+        {
+            Items[Next]->Status = StopReason;
+            FUpdateItemResult& Item = BatchResult.Items.AddDefaulted_GetRef();
+            Item.Row = Items[Next];
+            Item.Outcome = StopOutcome;
+        }
         EndBatch();
         return;
     }
@@ -87,6 +96,8 @@ void FReimportQueue::Tick()
 void FReimportQueue::BeginItem()
 {
     Current = Items[Next++];
+    CurrentResult = {};
+    CurrentResult.Row = Current;
     Current->Status = TEXT("加载并复核资产…");
     Asset.Reset(Current->Asset->ObjectPath.TryLoad());
     if (!Asset.IsValid() || !GetImportData(Asset.Get()))
@@ -139,6 +150,8 @@ void FReimportQueue::BeginItem()
     {
         FScopeLock Lock(&DirtyMutex);
         bTrackingImport = true;
+        CurrentResult.bStartedImport = true;
+        CurrentResult.Packages = Approved->Packages;
     }
     OldSource = Sources[Current->SourceIndex];
     bChangedSource = NormalizePath(OldSource) != NormalizePath(Current->File);
@@ -214,6 +227,7 @@ void FReimportQueue::FinishItem()
         Modified = DirtiedPackages.Array();
     }
     bItemSucceeded = true;
+    CurrentResult.Outcome = EUpdateOutcome::Succeeded;
     // 只接受本项导入自身产生的资产及直接依赖包变更，项间的外部编辑仍会使许可失效。
     for (const auto& WeakPackage : Plan->Items.FindChecked(Current->Asset->ObjectPath).Packages)
     {
@@ -249,17 +263,45 @@ void FReimportQueue::FinishItem()
 
 void FReimportQueue::ReleaseItem()
 {
+    if (!Current) { return; }
     {
         FScopeLock Lock(&DirtyMutex);
         // 导入失败不接受其残留变更；停止后续项，避免在失败数据上继续覆盖共享骨骼。
         if (bTrackingImport && !bItemSucceeded)
         {
             bCancel = true;
-            StopReason = TEXT("前项导入失败，批次已停止，未执行");
+            StopReason = TEXT("前项导入失败，本次更新已停止，未执行");
+        }
+        for (const auto& Package : DirtiedPackages)
+        {
+            if (!CurrentResult.Packages.Contains(Package)) { CurrentResult.UnattributedPackages.AddUnique(Package); }
         }
         bTrackingImport = false;
         DirtiedPackages.Reset();
     }
+    if (Asset.IsValid())
+    {
+        // 导入器新建立的直接材质/物理依赖可归属本项；其他脏包只报告，不扩大自动保存范围。
+        for (UObject* Dependency : GetDirectReimportDependencies(Asset.Get()))
+        {
+            const TWeakObjectPtr<UPackage> Package = Dependency->GetPackage();
+            CurrentResult.Packages.AddUnique(Package);
+            CurrentResult.UnattributedPackages.Remove(Package);
+        }
+    }
+    TSet<UPackage*> Retained;
+    for (const auto& Package : CurrentResult.Packages) { if (Package.IsValid()) { Retained.Add(Package.Get()); } }
+    for (const auto& Package : CurrentResult.UnattributedPackages) { if (Package.IsValid()) { Retained.Add(Package.Get()); } }
+    for (UPackage* Package : Retained)
+    {
+        CurrentResult.RetainedObjects.Emplace(Package);
+        ForEachObjectWithPackage(Package, [this](UObject* Object)
+        {
+            if (Object->IsAsset()) { CurrentResult.RetainedObjects.Emplace(Object); }
+            return true;
+        }, EGetObjectsFlags::None);
+    }
+    BatchResult.Items.Add(MoveTemp(CurrentResult));
     Result.Reset();
     Asset.Reset();
     Current.Reset();

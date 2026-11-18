@@ -2,22 +2,33 @@
 
 检索并选择性更新同源 FBX 资产的 Unreal Engine 编辑器插件，支持 **AnimSequence、StaticMesh、SkeletalMesh**，减少一份源文件对应多个已有动画或模型时的漏更新。
 
-- 当前版本：`0.2.0`（Beta），单个 `Editor` 模块。
+- 当前版本：`0.3.0`（Beta），单个 `Editor` 模块。
 - 已核查环境：Windows、UE 5.8.1 源码、`WGameEditor Win64 DebugGame`；未声明兼容所有 UE 版本。
-- 文档修订：2026-11-14。
-- 最近一次已记录验证：2026-11-14（Asia/Shanghai），独立 FBX 菜单迁移后插件模块构建成功，现有 **51 项自动化测试通过**；完整 Editor 目标此前于 2026-11-10 构建通过。
-- 本次将入口从 Tools 移至独立 FBX 顶级菜单，不设置菜单顺序，不改动窗口业务，并运行现有完整回归；模型测试使用临时可重建几何及专用重导入处理器，真实 FBX 后端、材质/碰撞/LOD 保留、最新窗口视觉和规模性能仍待验收。
-
-本轮菜单迁移（2026-11-14）已编译链接成功。首次链接的 DLL 占用在后台编辑器进程退出后解除，未强制结束进程；重启对应 DebugGame 编辑器后使用新入口。现有回归不包含新菜单点击和视觉验收，这部分仍需在编辑器中确认。
+- 文档修订：2026-11-15。
+- 最近一次验证：2026-11-15（Asia/Shanghai），完整 Editor 目标及插件增量构建成功，原 51 项与新增 12 项共 **63 项自动化全部通过**。
+- 最终二进制在普通宿主与独立宿主各运行 **63 项完整回归，均 0 失败**；独立宿主同时确认主界面接管、无 Level Editor 主页签/PIE，禁用地图恢复、自动重导入和自动保存。
+- 真实保存与磁盘重新读取仅在 Saved 测试目录验证；真实 FBX 保留、实际 Perforce 签出、独立窗口鼠标拖放和退出交互仍待人工验收。
 
 ## 快速使用
 
-1. 启动对应配置的项目编辑器，在 **FBX → FBX 资产导入助手** 打开窗口。入口已从 Tools 移至独立的 FBX 顶级菜单，不指定相对其他菜单的顺序。
+1. 启动对应配置的项目编辑器，在 **FBX 工具 → 资产导入助手** 打开窗口。入口已从 Tools 移至独立的 FBX 顶级菜单，不指定相对其他菜单的顺序。
 2. 设置一个或多个 `/Game/...` 或已挂载插件内容目录，勾选要检索的资产类型（默认三类全部启用），启用源路径或名称关键词匹配；需要时配置路径映射、资产存放模板。
 3. 拖入 FBX，或点击“添加 FBX…”。等待资产发现、索引和后台匹配完成；结果按 FBX 分组发布，不在匹配尚未完成时执行。
 4. 审阅实际命中依据、原来源、脏状态和版本时间。使用单条、分组或表头三态框选择；“选择明确同源项”提供较保守的选择方式。
 5. 点击“更新所选…”。插件先加载本次所选资产进行准确预检，来源改绑、覆盖未保存修改或非主来源槽位内容更新时弹出风险确认；原生 Auto Reimport 风险有独立提示。
-6. 更新后检查资产、适用的 Skeleton 及其他直接依赖，**由用户自行保存**。可继续勾选下一批，再次执行会生成新计划，无需每批强制重新检索。
+6. 可连续执行更新，更新仍不自动落盘。使用“签出所选…”明确签出；点击“保存待保存资产…”审阅累计待保存清单，再确认保存。失败/取消会锁定全部累计未保存内容，不通过插件保存。
+
+## 独立工具启动
+
+先关闭同项目普通编辑器，再双击 [LaunchImportAssistant.cmd](G:/Projects/Perforce/WGame/Client/Plugins/ImportAssistant/Scripts/LaunchImportAssistant.cmd)。启动器自动定位工程与关联引擎；无法解析时在 PowerShell 中指定：
+
+```powershell
+& 'G:\Projects\Perforce\WGame\Client\Plugins\ImportAssistant\Scripts\LaunchImportAssistant.ps1' -EngineDir 'G:\UESources\UnrealEngine' -Configuration DebugGame
+```
+
+支持 `-ProjectFile`、`-EngineDir`、`-Configuration DebugGame|Development`、`-DryRun`。独立模式仍启动 UE 5.8 进程，但只承载同一个助手界面，不依赖 PIE，不复刻第二套界面。配置、算法与编辑器内完全共用；资产名称按钮改为复制路径。
+
+详细启动与保存边界见 [0.3 独立模式说明](G:/Projects/Perforce/WGame/Client/Plugins/ImportAssistant/Docs/ImportAssistant_V03_Standalone.md)。
 
 ## 主要能力
 
@@ -33,12 +44,12 @@
 
 ## 使用前必须了解
 
-> 插件仅更新内存，不主动保存资产或签出文件，但这不等于不会覆盖未保存编辑。对脏资产或直接关联依赖确认重导入后，原生导入器可能改变已有内容；不保证可以一次撤销，也不自动回滚已完成项目。
+> “更新所选”仅修改内存；保存和签出是独立的显式确认操作，但这不等于不会覆盖未保存编辑。对脏资产或直接关联依赖确认重导入后，原生导入器可能改变已有内容；不保证可以一次撤销，也不自动回滚已完成项目。
 
 - 检索不批量加载资产；**执行前预检会加载全部本次所选资产并持有相关对象至批次结束**，大批次有内存和耗时成本，建议分批执行。
 - 路径范围、模板限制和来源元数据决定检索完整性；“没有匹配”不等于全工程没有同源资产。
 - 全局全选跳过多 FBX 来源冲突项；组内全选视为明确选择该组来源，会取消其他组同资产的互斥选择。
-- 原生 Auto Reimport、自动保存及第三方工具是独立流程，插件不修改这些开关，也不保证跨工具互斥或完全手动落盘。
+- 编辑器内的原生 Auto Reimport、自动保存及第三方工具仍是独立流程；独立模式通过专用 Saved 目录及进程级参数禁用自动重导入/自动保存，不改写普通编辑器配置。工程锁约束使用本插件的进程，不能阻止未加载插件的外部写入。
 - 本轮“FBX 类型支持”指上述三类，**不是所有 FBX 派生对象通用导入**。不直接更新独立 Skeleton、材质、纹理或 PhysicsAsset；场景导入/自定义角色工厂、独立 LOD 工具、Commandlet 和直接修改 uasset 二进制不在本轮范围。
 - 自动化通过不等于真实 FBX 数据保留或 UI 视觉验收通过。先在可恢复样本上验证动画附加数据以及模型材质槽、碰撞、LOD、蒙皮等；Legacy 骨骼来源槽位 0/1/2 表示完整内容/几何体/蒙皮，不是 LOD。无法确认的槽位不执行。
 
@@ -50,7 +61,8 @@
 
 | 文档 | 用途 |
 | --- | --- |
-| [第一版使用与验证记录](G:/Projects/Perforce/WGame/Client/Plugins/ImportAssistant/Docs/ImportAssistant_V1_Usage.md) | 完整流程、信息列、选择/确认规则、常见问题、测试记录与限制 |
+| [0.3 独立模式与保存/签出](G:/Projects/Perforce/WGame/Client/Plugins/ImportAssistant/Docs/ImportAssistant_V03_Standalone.md) | 启动器、工程互斥、累计保存、签出和关闭边界 |
+| [共用窗口使用与验证记录](G:/Projects/Perforce/WGame/Client/Plugins/ImportAssistant/Docs/ImportAssistant_V1_Usage.md) | 完整流程、信息列、选择/确认规则、常见问题、测试记录与限制 |
 | [实现方案与技术边界](G:/Projects/Perforce/WGame/Client/Plugins/ImportAssistant/Docs/ImportAssistant_ImplementationPlan.md) | 原始调研、当前源码结构、线程/预检模型、验收计划与后续阶段 |
 | [资产存放模板编写指南](G:/Projects/Perforce/WGame/Client/Plugins/ImportAssistant/Docs/ImportAssistant_StorageTemplates.md) | 按名称位置定义字段、替换目录变量、范围策略及填写示例 |
 

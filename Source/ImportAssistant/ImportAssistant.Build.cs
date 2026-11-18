@@ -9,7 +9,7 @@ public class ImportAssistant : ModuleRules
         {
             "Core", "CoreUObject", "Engine", "UnrealEd", "Slate", "SlateCore", "ToolMenus", "AssetRegistry",
             "ContentBrowser", "DesktopPlatform", "ApplicationCore", "InputCore", "InterchangeCore", "InterchangeEngine", "PropertyEditor", "Projects", "AssetDefinition",
-            "DirectoryWatcher", "Json"
+            "DirectoryWatcher", "Json", "MainFrame", "SourceControl"
         });
         if (Target.bBuildDeveloperTools)
         {

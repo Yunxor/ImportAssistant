@@ -1,6 +1,9 @@
 #include "SImportAssistantWindow.h"
 
 #include "Async/Async.h"
+#include "ImportAssistantDialogs.h"
+#include "HAL/FileManager.h"
+#include "Misc/PackageName.h"
 #include "ImportAssistantAssetAccess.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Brushes/SlateNoResource.h"
@@ -146,12 +149,13 @@ public:
 class SImportAssistantRow : public TImportAssistantFramedRow<SMultiColumnTableRow<FResultNodePtr>>
 {
 public:
-    SLATE_BEGIN_ARGS(SImportAssistantRow) {}
+    SLATE_BEGIN_ARGS(SImportAssistantRow) : _CopyAssetPath(false) {}
         SLATE_ARGUMENT(FRowPtr, Item)
         SLATE_ARGUMENT(FResultNodePtr, Node)
         SLATE_ARGUMENT(FAssetTypePresentation, Presentation)
         SLATE_ARGUMENT(TFunction<void(bool)>, Select)
         SLATE_ARGUMENT(TFunction<bool()>, CanEdit)
+        SLATE_ARGUMENT(bool, CopyAssetPath)
     SLATE_END_ARGS()
 
     void Construct(const FArguments& Args, const TSharedRef<STableViewBase>& Owner)
@@ -162,6 +166,7 @@ public:
         SetTypeTint(Presentation.Color);
         Select = Args._Select;
         CanEdit = Args._CanEdit;
+        bCopyAssetPath = Args._CopyAssetPath;
         SMultiColumnTableRow::Construct(FSuperRowType::FArguments().Padding(0), Owner);
     }
 
@@ -180,6 +185,11 @@ public:
                 .ToolTipText(FText::FromString(Item->Asset->ObjectPath.ToString() + (Item->Asset->Skeleton.IsEmpty() ? FString() : TEXT("\nSkeleton：") + Item->Asset->Skeleton)))
                 .OnClicked_Lambda([this]
                 {
+                    if (bCopyAssetPath)
+                    {
+                        FPlatformApplicationMisc::ClipboardCopy(*Item->Asset->ObjectPath.ToString());
+                        return FReply::Handled();
+                    }
                     const FAssetData Asset = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get()
                         .GetAssetByObjectPath(Item->Asset->ObjectPath);
                     FModuleManager::LoadModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser")).Get().SyncBrowserToAssets(TArray<FAssetData>{ Asset });
@@ -241,11 +251,14 @@ private:
     FAssetTypePresentation Presentation;
     TFunction<void(bool)> Select;
     TFunction<bool()> CanEdit;
+    bool bCopyAssetPath = false;
 };
 }
 
 void SImportAssistantWindow::Construct(const FArguments& Args)
 {
+    bStandalone = Args._Standalone;
+    Session = Args._LoadSavedSettings ? GetImportAssistantSession() : MakeShared<FImportAssistantSession>();
     Settings.Reset(NewObject<UImportAssistantSettings>());
     bUseSavedSettings = Args._LoadSavedSettings;
     if (bUseSavedSettings) { Settings->LoadPluginConfig(ConfigError); }
@@ -253,8 +266,8 @@ void SImportAssistantWindow::Construct(const FArguments& Args)
     ResultHeader = SNew(SHeaderRow)
         + SHeaderRow::Column(TEXT("Select")).FixedWidth(32).ShouldGenerateWidget(true).HAlignHeader(HAlign_Center).VAlignHeader(VAlign_Center)
             [CreateSelectionCheckBox()]
-        + SHeaderRow::Column(TEXT("Asset")).DefaultLabel(FText::FromString(TEXT("资产（点击定位）"))).FillWidth(0.15f).ShouldGenerateWidget(true)
-            .DefaultTooltip(FText::FromString(TEXT("匹配的 FBX 资产名称，点击可在内容浏览器中定位。单元格提示显示资产对象路径及适用的关联 Skeleton。")));
+        + SHeaderRow::Column(TEXT("Asset")).DefaultLabel(FText::FromString(bStandalone ? TEXT("资产（点击复制路径）") : TEXT("资产（点击定位）"))).FillWidth(0.15f).ShouldGenerateWidget(true)
+            .DefaultTooltip(FText::FromString(bStandalone ? TEXT("匹配的 FBX 资产名称，点击复制对象路径；独立模式不打开内容浏览器。") : TEXT("匹配的 FBX 资产名称，点击可在内容浏览器中定位。单元格提示显示资产对象路径及适用的关联 Skeleton。")));
     for (const FOptionalResultColumn& Column : OptionalResultColumns)
     {
         ResultHeader->AddColumn(SHeaderRow::Column(Column.Id).DefaultLabel(FText::FromString(Column.Label))
@@ -343,6 +356,17 @@ void SImportAssistantWindow::Construct(const FArguments& Args)
                         [SNew(SButton).Tag(TEXT("ImportAssistant.UpdateToggle")).Text(this, &SImportAssistantWindow::UpdateButtonText)
                             .ToolTipText(this, &SImportAssistantWindow::UpdateButtonTooltip).IsEnabled(this, &SImportAssistantWindow::CanToggleUpdate)
                             .OnClicked(this, &SImportAssistantWindow::ToggleUpdate)]
+                        + SWrapBox::Slot()
+                        [SNew(SButton).Text(FText::FromString(TEXT("签出所选…"))).IsEnabled_Lambda([this] { return CanExecute(); })
+                            .OnClicked(this, &SImportAssistantWindow::CheckoutSelected)]
+                        + SWrapBox::Slot()
+                        [SNew(SButton).Text(FText::FromString(TEXT("保存待保存资产…"))).IsEnabled_Lambda([this]
+                            { return CanClose() && Session->HasPending() && !Session->IsSaveBlocked(); })
+                            .ToolTipText(FText::FromString(TEXT("保存累计更新后仍未保存的资产及关联依赖，范围不受当前勾选影响；先审阅清单再确认，不自动签出。导入失败或取消后禁止保存累计未保存内容。")))
+                            .OnClicked(this, &SImportAssistantWindow::SavePending)]
+                        + SWrapBox::Slot()
+                        [SNew(SButton).Text(FText::FromString(TEXT("版本管理…"))).IsEnabled_Lambda(Editable)
+                            .OnClicked_Lambda([this] { TGuardValue<bool> Busy(bPreparingUpdate, true); OpenImportSourceControlSettings(); return FReply::Handled(); })]
                     ]
                     + SVerticalBox::Slot().AutoHeight().Padding(0, 3)
                     [
@@ -393,7 +417,7 @@ void SImportAssistantWindow::Construct(const FArguments& Args)
                             .IsEnabled_Lambda(Editable).OnClicked(this, &SImportAssistantWindow::Export)]
                     ]
                     + SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)
-                    [SNew(STextBlock).Text(FText::FromString(TEXT("更新仅修改内存，不自动保存或签出。请检查资产及相关依赖后自行保存；来源改绑或覆盖未保存修改时会提示确认。请避免同时开启自动重导入。")))
+                    [SNew(STextBlock).Text(FText::FromString(TEXT("更新仅修改内存；通过“保存待保存资产”明确确认保存，签出需单独操作。请检查资产及相关依赖后自行保存；来源改绑或覆盖未保存修改时会提示确认。请避免同时开启自动重导入。")))
                         .AutoWrapText(true)]
                 ]
             ]
@@ -555,6 +579,7 @@ void SImportAssistantWindow::Tick(const FGeometry& Geometry, double Time, float 
     if (FPlatformTime::Seconds() >= NextDirtyCheck && (bDirtyStatusChanged || DirtyAssetRevision != Index->GetRevision())) { RefreshDirtyAssets(); }
     if (bWasRunning && !Queue.IsRunning())
     {
+        Session->CompleteBatch(Queue.GetBatchResult());
         RefreshDirtyAssets();
         RefreshVersionTimes();
         bShowReport = true;
@@ -579,6 +604,11 @@ void SImportAssistantWindow::Tick(const FGeometry& Geometry, double Time, float 
             SelectedAssets.Reset();
             SelectedCount = 0;
             UnmatchedFiles = MoveTemp(Output.UnmatchedFiles);
+            for (const auto& Row : Rows)
+            {
+                const FString Saved = Session->GetAssetSaveStatus(Row->Asset->ObjectPath);
+                if (!Saved.IsEmpty()) { Row->Status = Saved; }
+            }
             for (const FRowPtr& Row : Rows)
             {
                 const FString* OldJson = Selected.Find(Row->Key());
@@ -703,7 +733,7 @@ TSharedRef<ITableRow> SImportAssistantWindow::GenerateRow(FResultNodePtr Node, c
     if (Node->Row)
     {
         return SNew(SImportAssistantRow, Owner).Item(Node->Row).Node(Node).Presentation(AssetPresentation.Get(Node->Row->Asset->AssetClassPath))
-            .Select([this, Row = Node->Row](bool bSelected) { SetSelected(Row, bSelected); }).CanEdit([this] { return CanSelectResults(); });
+            .CopyAssetPath(bStandalone).Select([this, Row = Node->Row](bool bSelected) { SetSelected(Row, bSelected); }).CanEdit([this] { return CanSelectResults(); });
     }
     TSharedRef<SImportAssistantGroupRow> Row = SNew(SImportAssistantGroupRow, Owner)
         .Padding(Node->bGroup ? FMargin(6, 14, 6, 6) : FMargin(6));
@@ -891,6 +921,7 @@ FText SImportAssistantWindow::StatusText() const
     {
         Text += FString::Printf(TEXT("\n检索范围内另有 %d 个资产缺少可用来源记录，未确认与本次 FBX 有关；不计入匹配结果。"), UnmatchedUnknownCount);
     }
+    Text += TEXT("\n") + Session->GetSummary();
     if (!UnmatchedFiles.IsEmpty()) { Text += TEXT("\n未找到匹配：") + FString::Join(UnmatchedFiles, TEXT("；")); }
     return FText::FromString(Text);
 }
@@ -911,7 +942,7 @@ FText SImportAssistantWindow::UpdateButtonTooltip() const
     {
         return FText::FromString(TEXT("当前资产处理完成后停止后续更新。已完成的修改不会撤销，也不会自动保存；单项导入阻塞界面时需等界面恢复响应。"));
     }
-    return FText::FromString(TEXT("更新已勾选资产，仅修改内存，不自动保存。仅来源改绑或覆盖已有未保存修改时确认；同源且干净时直接执行。"));
+    return FText::FromString(TEXT("更新已勾选资产，仅修改内存，不自动保存。来源改绑、覆盖已有修改或分项来源更新时确认；完成后可单独签出和保存待保存资产。"));
 }
 
 bool SImportAssistantWindow::CanToggleUpdate() const
@@ -958,6 +989,7 @@ FReply SImportAssistantWindow::Execute()
     }
     FString Changed;
     if (!IsReimportPlanCurrent(*Plan, Changed)) { Notice = TEXT("未开始更新：") + Changed; return FReply::Handled(); }
+    Session->BeginBatch(*Plan);
     Queue.Start(Rows, Plan);
     bWasRunning = Queue.IsRunning();
     return FReply::Handled();
@@ -1006,4 +1038,88 @@ FReply SImportAssistantWindow::Export()
     }
     Notice = FFileHelper::SaveStringToFile(Csv, *Paths[0], FFileHelper::EEncodingOptions::ForceUTF8) ? TEXT("报告已导出：") + Paths[0] : TEXT("报告写入失败");
     return FReply::Handled();
+}
+
+FReply SImportAssistantWindow::CheckoutSelected()
+{
+    if (!CanExecute()) { return FReply::Handled(); }
+    TGuardValue<bool> Busy(bPreparingUpdate, true);
+    const auto Plan = BuildReimportPlan(Rows, bShowReport);
+    if (!Plan->Error.IsEmpty()) { Notice = Plan->Error; return FReply::Handled(); }
+    TSet<FString> FilesToCheckout;
+    FString Details = TEXT("仅签出清单文件，不提交、不保存、不修改只读属性。\n\n");
+    for (const auto& Pair : Plan->Items)
+    {
+        for (const auto& Package : Pair.Value.Packages)
+        {
+            FilesToCheckout.Add(FPaths::ConvertRelativePathToFull(FPackageName::LongPackageNameToFilename(Package->GetName(), FPackageName::GetAssetPackageExtension())));
+        }
+    }
+    auto Paths = FilesToCheckout.Array();
+    Paths.Sort();
+    for (const auto& File : Paths)
+    {
+        const auto State = Session->GetWorkspace()->Inspect(File);
+        Details += File + TEXT("\n") + State.Description + TEXT(" ") + State.Error + TEXT("\n\n");
+    }
+    if (ShowImportActionDialog(TEXT("签出所选及直接依赖"), Details, TEXT("确认签出")) == EImportDialogChoice::Confirm)
+    {
+        Notice = Session->CheckoutFiles(Paths);
+        ShowImportActionDialog(TEXT("签出结果"), Notice, TEXT("关闭"));
+    }
+    return FReply::Handled();
+}
+
+bool SImportAssistantWindow::SavePendingConfirmed()
+{
+    TGuardValue<bool> Busy(bPreparingUpdate, true);
+    while (true)
+    {
+        FString Error;
+        const auto Entries = Session->InspectPending(Error);
+        FString Details = TEXT("保存累计更新后仍未保存的资产及关联依赖，仅写入以下包，不自动签出、不提交。保存失败时停止，已保存的包不会撤销。\n\n");
+        TArray<FString> FilesToCheckout;
+        for (const auto& Entry : Entries)
+        {
+            Details += Entry.PackageName + TEXT("\n文件：") + Entry.Filename + TEXT("\n更新记录编号：") + Entry.Batches +
+                TEXT("\n") + Entry.Workspace.Description + TEXT(" ") + Entry.Workspace.Error + TEXT("\n\n");
+            if (Entry.Workspace.bCanCheckout) { FilesToCheckout.Add(Entry.Filename); }
+        }
+        Details += Error;
+        const auto Choice = ShowImportActionDialog(TEXT("保存待保存资产"), Details, Error.IsEmpty() ? TEXT("确认保存") : FString(),
+            !FilesToCheckout.IsEmpty() && !Session->IsSaveBlocked());
+        if (Choice == EImportDialogChoice::Checkout)
+        {
+            Notice = Session->CheckoutFiles(FilesToCheckout);
+            ShowImportActionDialog(TEXT("签出结果"), Notice, TEXT("关闭"));
+            continue;
+        }
+        if (Choice != EImportDialogChoice::Confirm) { return false; }
+        const bool bSaved = Session->SavePending(Notice, &Entries);
+        RefreshDirtyAssets();
+        RefreshVersionTimes();
+        ShowImportActionDialog(TEXT("保存结果"), Notice, TEXT("关闭"));
+        return bSaved;
+    }
+}
+
+FReply SImportAssistantWindow::SavePending()
+{
+    if (CanClose() && Session->HasPending() && !Session->IsSaveBlocked()) { SavePendingConfirmed(); }
+    return FReply::Handled();
+}
+
+bool SImportAssistantWindow::ConfirmStandaloneClose()
+{
+    if (!CanClose()) { return false; }
+    if (!Session->HasPending()) { return true; }
+    if (Session->IsSaveBlocked())
+    {
+        return ShowImportActionDialog(TEXT("更新未完成，无法保存"), Session->GetBlockReason() + TEXT("\n丢弃后退出会丢失全部未保存内存修改。"),
+            TEXT("丢弃后退出")) == EImportDialogChoice::Confirm;
+    }
+    const auto Choice = ShowImportActionDialog(TEXT("仍有未保存更新"), Session->GetSummary() + TEXT("\n保存将再次展示完整清单；丢弃后退出不回退已写入磁盘的包。"),
+        TEXT("保存后退出"), false, true);
+    if (Choice == EImportDialogChoice::Discard) { return true; }
+    return Choice == EImportDialogChoice::Confirm && SavePendingConfirmed();
 }

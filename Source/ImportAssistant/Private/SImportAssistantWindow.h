@@ -6,6 +6,7 @@
 #include "ImportAssistantReimportQueue.h"
 #include "ImportAssistantResultGroups.h"
 #include "ImportAssistantSettings.h"
+#include "ImportAssistantSession.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/STreeView.h"
 
@@ -16,15 +17,17 @@ class SCheckBox;
 class SImportAssistantWindow : public SCompoundWidget
 {
 public:
-    SLATE_BEGIN_ARGS(SImportAssistantWindow) : _LoadSavedSettings(true) {}
+    SLATE_BEGIN_ARGS(SImportAssistantWindow) : _LoadSavedSettings(true), _Standalone(false) {}
         SLATE_ARGUMENT(bool, LoadSavedSettings)
+        SLATE_ARGUMENT(bool, Standalone)
     SLATE_END_ARGS()
     void Construct(const FArguments& Args);
     ~SImportAssistantWindow();
     virtual void Tick(const FGeometry& Geometry, double Time, float Delta) override;
     virtual FReply OnDragOver(const FGeometry& Geometry, const FDragDropEvent& Event) override;
     virtual FReply OnDrop(const FGeometry& Geometry, const FDragDropEvent& Event) override;
-    bool CanClose() const { return !Queue.IsRunning() && !bPreparingUpdate; }
+    bool CanClose() const { return !Queue.IsRunning() && !bWasRunning && !bPreparingUpdate; }
+    bool ConfirmStandaloneClose();
 
 private:
 #if WITH_DEV_AUTOMATION_TESTS
@@ -41,6 +44,9 @@ private:
     FText UpdateButtonTooltip() const;
     bool CanToggleUpdate() const;
     FReply Export();
+    FReply CheckoutSelected();
+    FReply SavePending();
+    bool SavePendingConfirmed();
     TSharedRef<SWidget> BuildColumnMenu();
     bool IsResultColumnVisible(FName ColumnId) const;
     void ToggleResultColumn(FName ColumnId);
@@ -73,6 +79,8 @@ private:
     FString ConfigError;
     TUniquePtr<ImportAssistant::FAssetIndex> Index;
     ImportAssistant::FReimportQueue Queue;
+    TSharedPtr<ImportAssistant::FImportAssistantSession> Session;
+    bool bStandalone = false;
     ImportAssistant::FAssetPresentationCache AssetPresentation;
     ImportAssistant::FAutoReimportSnapshot AutoReimportSnapshot;
     TMap<FString, ImportAssistant::FAutoReimportInfo> AutoReimportFiles;

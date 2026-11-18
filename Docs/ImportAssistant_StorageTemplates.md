@@ -1,8 +1,8 @@
 # ImportAssistant 资产存放模板编写指南
 
-- 文档修订日期：2026-11-14
-- 最近一次构建/测试：2026-11-14（Asia/Shanghai），独立 FBX 菜单迁移后模块构建成功，现有完整集合 51 项通过；新菜单点击和视觉仍待人工验收。
-- 当前状态：模型模板正式接入，同一 FBX 按类别隔离目录范围；完整目标此前通过、本次模块构建成功，51 项测试通过，真实 FBX/视觉仍待验收。
+- 文档修订日期：2026-11-15
+- 最近一次构建/测试：2026-11-15（Asia/Shanghai），0.3 独立宿主/保存服务后模块构建成功，完整集合 63 项通过；新菜单点击和视觉仍待人工验收。
+- 当前状态：模型模板正式接入，同一 FBX 按类别隔离目录范围；完整目标此前通过、本次模块构建成功，63 项测试通过，真实 FBX/视觉仍待验收。
 - 适用范围：AnimSequence、StaticMesh、SkeletalMesh；类别由资产真实类路径和启用开关确定，不读取 FBX 内容猜测。
 
 ## 阅读范围
@@ -208,10 +208,10 @@ CSV 的“目录规范”和“模板解析与检索范围”字段保留逐文�
 - 已存在的 2026-11-10 回归覆盖三类型模板隔离、匹配、设置和更新队列；变量大小写校验有测试。早期授权/构建问题已在之前处理，不作为本次文档核查的新增测试结论。
 - UI 实际交互、真实 FBX 重导入及大型项目性能仍需验收；未修改生产动画资产。
 
-构建日志：[UBT-ImportAssistant-FbxMenu.log](G:/Projects/Perforce/WGame/Client/Saved/Logs/UBT-ImportAssistant-FbxMenu.log)
+构建日志：[UBT-ImportAssistant-03-Complete.log](G:/Projects/Perforce/WGame/Client/Saved/Logs/UBT-ImportAssistant-03-Complete.log)
 
-当前 ImportAssistant. 共 51 项通过（此前 56 项中直接移除窗口内的 5 项用例）；日期 2026-11-14。本次菜单迁移未更改模板测试，以上数量不包含已移除的窗口内联测试。范围诊断与匹配结果分离，关键词命中的未知来源候选仍有单独覆盖。此前多类型回归已覆盖 Config 旧字段兼容、模型索引、混合队列、脏直接依赖、分项/稀疏来源槽位及各类型范围隔离。测试用内存模型和专用处理器，不以此声明实际 FBX 解析、LOD/材质/碰撞保留或大工程性能已验收。
+当前 ImportAssistant. 共 63 项通过（原 51 项＋0.3 新增 12 项）；日期 2026-11-15。本次独立模式共用模板与配置，不恢复已移除的窗口内联测试。范围诊断与匹配结果分离，关键词命中的未知来源候选仍有单独覆盖。此前多类型回归已覆盖 Config 旧字段兼容、模型索引、混合队列、脏直接依赖、分项/稀疏来源槽位及各类型范围隔离。测试用内存模型、专用处理器和 Saved 临时曲线，不以此声明实际 FBX 解析、LOD/材质/碰撞保留或大工程性能已验收。
 
-资产更新不自动保存或签出，动画和依赖由用户手动保存；模板 Config 的自动保存不受影响。
+资产更新不自动保存或签出；0.3 两种窗口可用独立签出及保存按钮，审阅累计包清单后明确确认，失败锁定禁止插件保存；模板 Config 的自动保存不受影响。详见 [0.3 说明](G:/Projects/Perforce/WGame/Client/Plugins/ImportAssistant/Docs/ImportAssistant_V03_Standalone.md)。
 
-测试日志：[Automation-ImportAssistant-FbxMenu-stdout.txt](G:/Projects/Perforce/WGame/Client/Saved/Logs/Automation-ImportAssistant-FbxMenu-stdout.txt)
+测试日志：[Automation-ImportAssistant-03-Complete.log](G:/Projects/Perforce/WGame/Client/Saved/Logs/Automation-ImportAssistant-03-Complete.log)

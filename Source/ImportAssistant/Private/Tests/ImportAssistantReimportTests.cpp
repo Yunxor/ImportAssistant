@@ -436,6 +436,28 @@ bool FImportAssistantVersionRefreshTest::RunTest(const FString&)
     TestEqual(TEXT("版本刷新和显隐不写资产"), Fixture.SaveCount, 0);
     return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FImportQueueResultsTest, "ImportAssistant.Reimport.StructuredBatchResults", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FImportQueueResultsTest::RunTest(const FString&)
+{
+    FQueueFixture Fixture(2);
+    const auto Plan = BuildReimportPlan(Fixture.Rows);
+    Fixture.Queue.Start(Fixture.Rows, Plan);
+    for (int32 Step = 0; Step < 10 && Fixture.Queue.IsRunning(); ++Step) { Fixture.Queue.Tick(); }
+    const auto& Result = Fixture.Queue.GetBatchResult();
+    TestTrue(TEXT("结果明确开始导入并全部成功"), Result.HasStartedImport() && Result.IsCompleteSuccess());
+    TestEqual(TEXT("结构化结果保留每个项目"), Result.Items.Num(), 2);
+    Fixture.Queue.Start(Fixture.Rows, BuildReimportPlan(Fixture.Rows, true));
+    Fixture.Queue.Tick();
+    Fixture.Queue.Cancel();
+    for (int32 Step = 0; Step < 6 && Fixture.Queue.IsRunning(); ++Step) { Fixture.Queue.Tick(); }
+    const auto& Cancelled = Fixture.Queue.GetBatchResult();
+    TestFalse(TEXT("部分执行取消不是完整成功"), Cancelled.IsCompleteSuccess());
+    TestTrue(TEXT("取消由结构字段表示，不解析中文文案"), Cancelled.bCancelled && Cancelled.Items.Num() == 2 &&
+        Cancelled.Items.Last().Outcome == EUpdateOutcome::Cancelled);
+    TestEqual(TEXT("结果变更不引入自动保存"), Fixture.SaveCount, 0);
+    return true;
+}
 #endif
 
 

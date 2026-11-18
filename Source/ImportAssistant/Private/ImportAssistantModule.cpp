@@ -1,8 +1,16 @@
 #include "Modules/ModuleManager.h"
 
+#include "Editor.h"
 #include "Framework/Docking/TabManager.h"
 #include "SImportAssistantWindow.h"
 #include "ToolMenus.h"
+#include "ImportAssistantProjectAccess.h"
+#include "ImportAssistantSession.h"
+#include "ImportAssistantStandalone.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "Misc/Paths.h"
+#include "Misc/MessageDialog.h"
 #include "Widgets/Docking/SDockTab.h"
 
 class FImportAssistantModule : public IModuleInterface
@@ -11,6 +19,28 @@ public:
     virtual void StartupModule() override
     {
         if (IsRunningCommandlet()) { return; }
+        const bool bStandalone = FParse::Param(FCommandLine::Get(), TEXT("ImportAssistantStandalone"));
+        FString Error;
+        Access = MakeUnique<ImportAssistant::FImportProjectAccess>();
+        if ((bStandalone && !ImportAssistant::CheckImportEditorProcesses(FPaths::GetProjectFilePath(), Error)) ||
+            !Access->Acquire(FPaths::GetProjectFilePath(), bStandalone, Error))
+        {
+            FMessageDialog::Open(EAppMsgType::Ok, FText::FromString(Error));
+            RequestEngineExit(TEXT("ImportAssistant 工程访问冲突")); return;
+        }
+        EditorPreExit = FEditorDelegates::OnEditorPreExit.AddRaw(this, &FImportAssistantModule::ReleaseEditorResources);
+        if (bStandalone)
+        {
+            if (!FParse::Param(FCommandLine::Get(), TEXT("ImportAssistantIsolatedConfig")) ||
+                !FPaths::ProjectSavedDir().Contains(TEXT("Saved_ImportAssistant/")) ||
+                FParse::Param(FCommandLine::Get(), TEXT("PIE")) || FParse::Param(FCommandLine::Get(), TEXT("immersive")))
+            {
+                FMessageDialog::Open(EAppMsgType::Ok, FText::FromString(TEXT("请通过插件启动器启动独立模式，禁止 PIE/immersive。")));
+                RequestEngineExit(TEXT("ImportAssistant 独立模式启动参数错误")); return;
+            }
+            StandaloneHost = MakeUnique<ImportAssistant::FImportStandaloneHost>();
+            return;
+        }
         FGlobalTabmanager::Get()->RegisterNomadTabSpawner(TEXT("ImportAssistant"), FOnSpawnTab::CreateRaw(this, &FImportAssistantModule::SpawnTab))
             .SetDisplayName(FText::FromString(TEXT("FBX 资产导入助手"))).SetMenuType(ETabSpawnerMenuType::Hidden);
         UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateRaw(this, &FImportAssistantModule::RegisterMenu));
@@ -19,15 +49,30 @@ public:
     virtual void ShutdownModule() override
     {
         if (IsRunningCommandlet()) { return; }
+        FEditorDelegates::OnEditorPreExit.Remove(EditorPreExit);
+        ReleaseEditorResources();
         UToolMenus::UnRegisterStartupCallback(this);
         UToolMenus::UnregisterOwner(this);
         FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(TEXT("ImportAssistant"));
-        if (TSharedPtr<SDockTab> Tab = OpenTab.Pin()) { Tab->RequestCloseTab(); }
+        Access.Reset();
     }
 
     virtual bool SupportsDynamicReloading() override { return false; }
 
 private:
+    void ReleaseEditorResources()
+    {
+        // 模块卸载晚于 UObject 清理；引擎直接退出时也要提前释放界面及会话中的对象引用。
+        StandaloneHost.Reset();
+        if (const auto Tab = OpenTab.Pin())
+        {
+            Tab->SetContent(SNullWidget::NullWidget);
+            Tab->RequestCloseTab();
+        }
+        OpenTab.Reset();
+        ImportAssistant::ShutdownImportAssistantSession();
+    }
+
     void RegisterMenu()
     {
         FToolMenuOwnerScoped Owner(this);
@@ -55,7 +100,10 @@ private:
         return Tab;
     }
 
+    TUniquePtr<ImportAssistant::FImportProjectAccess> Access;
+    TUniquePtr<ImportAssistant::FImportStandaloneHost> StandaloneHost;
     TWeakPtr<SDockTab> OpenTab;
+    FDelegateHandle EditorPreExit;
 };
 
 IMPLEMENT_MODULE(FImportAssistantModule, ImportAssistant)
