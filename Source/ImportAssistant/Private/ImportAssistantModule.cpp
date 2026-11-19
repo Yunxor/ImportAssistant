@@ -2,6 +2,7 @@
 
 #include "Editor.h"
 #include "Framework/Docking/TabManager.h"
+#include "Interfaces/IPluginManager.h"
 #include "SImportAssistantWindow.h"
 #include "ToolMenus.h"
 #include "ImportAssistantProjectAccess.h"
@@ -11,6 +12,9 @@
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Misc/MessageDialog.h"
+#include "Styling/AppStyle.h"
+#include "Styling/SlateStyle.h"
+#include "Styling/SlateStyleRegistry.h"
 #include "Widgets/Docking/SDockTab.h"
 
 class FImportAssistantModule : public IModuleInterface
@@ -28,6 +32,17 @@ public:
             FMessageDialog::Open(EAppMsgType::Ok, FText::FromString(Error));
             RequestEngineExit(TEXT("ImportAssistant 工程访问冲突")); return;
         }
+        PreviousAppStyle = FAppStyle::GetAppStyleSetName();
+        IconStyle = MakeUnique<FSlateStyleSet>(TEXT("ImportAssistant.Style"));
+        IconStyle->SetParentStyleName(PreviousAppStyle);
+        IconStyle->SetContentRoot(IPluginManager::Get().FindPlugin(TEXT("ImportAssistant"))->GetBaseDir() / TEXT("Resources"));
+        const FString IconPath = IconStyle->RootToContentDir(TEXT("Icon.svg"));
+        IconStyle->Set(TEXT("ImportAssistant.Open"), new FSlateVectorImageBrush(IconPath, FVector2f(16, 16)));
+        IconStyle->Set(TEXT("AppIcon"), new FSlateVectorImageBrush(IconPath, FVector2f(24, 24)));
+        IconStyle->Set(TEXT("AppIcon.Small"), new FSlateVectorImageBrush(IconPath, FVector2f(24, 24)));
+        IconStyle->Set(TEXT("AppIconPadding"), FMargin(4, 4, 0, 0));
+        IconStyle->Set(TEXT("AppIconPadding.Small"), FMargin(4, 4, 0, 0));
+        FSlateStyleRegistry::RegisterSlateStyle(*IconStyle);
         EditorPreExit = FEditorDelegates::OnEditorPreExit.AddRaw(this, &FImportAssistantModule::ReleaseEditorResources);
         if (bStandalone)
         {
@@ -38,11 +53,14 @@ public:
                 FMessageDialog::Open(EAppMsgType::Ok, FText::FromString(TEXT("请通过插件启动器启动独立模式，禁止 PIE/immersive。")));
                 RequestEngineExit(TEXT("ImportAssistant 独立模式启动参数错误")); return;
             }
+            // 独立进程的标题栏从应用样式取图标，其余样式继承编辑器；普通编辑器仅使用菜单和页签图标。
+            FAppStyle::SetAppStyleSetName(IconStyle->GetStyleSetName());
             StandaloneHost = MakeUnique<ImportAssistant::FImportStandaloneHost>();
             return;
         }
         FGlobalTabmanager::Get()->RegisterNomadTabSpawner(TEXT("ImportAssistant"), FOnSpawnTab::CreateRaw(this, &FImportAssistantModule::SpawnTab))
-            .SetDisplayName(FText::FromString(TEXT("FBX 资产导入助手"))).SetMenuType(ETabSpawnerMenuType::Hidden);
+            .SetDisplayName(FText::FromString(TEXT("FBX 资产导入助手"))).SetMenuType(ETabSpawnerMenuType::Hidden)
+            .SetIcon(FSlateIcon(IconStyle->GetStyleSetName(), TEXT("ImportAssistant.Open")));
         UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateRaw(this, &FImportAssistantModule::RegisterMenu));
     }
 
@@ -54,6 +72,12 @@ public:
         UToolMenus::UnRegisterStartupCallback(this);
         UToolMenus::UnregisterOwner(this);
         FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(TEXT("ImportAssistant"));
+        if (IconStyle)
+        {
+            if (FAppStyle::GetAppStyleSetName() == IconStyle->GetStyleSetName()) { FAppStyle::SetAppStyleSetName(PreviousAppStyle); }
+            FSlateStyleRegistry::UnRegisterSlateStyle(*IconStyle);
+            IconStyle.Reset();
+        }
         Access.Reset();
     }
 
@@ -81,7 +105,8 @@ private:
             FText::FromString(TEXT("FBX 资产工具")), FNewToolMenuChoice());
         UToolMenu* Menu = UToolMenus::Get()->RegisterMenu(TEXT("LevelEditor.MainMenu.FBX"));
         Menu->FindOrAddSection(TEXT("ImportAssistant")).AddMenuEntry(TEXT("OpenImportAssistant"), FText::FromString(TEXT("资产导入助手")),
-            FText::FromString(TEXT("检索同源 FBX 动画、静态模型和骨骼模型并选择性更新")), FSlateIcon(), FUIAction(FExecuteAction::CreateLambda([]
+            FText::FromString(TEXT("检索同源 FBX 动画、静态模型和骨骼模型并选择性更新")),
+            FSlateIcon(IconStyle->GetStyleSetName(), TEXT("ImportAssistant.Open")), FUIAction(FExecuteAction::CreateLambda([]
             {
                 FGlobalTabmanager::Get()->TryInvokeTab(FName(TEXT("ImportAssistant")));
             })));
@@ -101,6 +126,8 @@ private:
     }
 
     TUniquePtr<ImportAssistant::FImportProjectAccess> Access;
+    TUniquePtr<FSlateStyleSet> IconStyle;
+    FName PreviousAppStyle;
     TUniquePtr<ImportAssistant::FImportStandaloneHost> StandaloneHost;
     TWeakPtr<SDockTab> OpenTab;
     FDelegateHandle EditorPreExit;

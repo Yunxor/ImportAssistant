@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <title>Import Assistant — 资产导入与同步更新</title>
+  <rect x="2" y="2" width="124" height="124" rx="26" fill="#172330"/>
+  <path d="M24 53 A42 42 0 0 1 102 43" fill="none" stroke="#47D7CD" stroke-width="7" stroke-linecap="round"/>
+  <path d="M91 45 L108 51 L107 33 Z" fill="#47D7CD" stroke="#47D7CD" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M104 75 A42 42 0 0 1 26 85" fill="none" stroke="#47D7CD" stroke-width="7" stroke-linecap="round"/>
+  <path d="M37 83 L20 77 L21 95 Z" fill="#47D7CD" stroke="#47D7CD" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M64 42 L84 53.5 L84 76.5 L64 88 L44 76.5 L44 53.5 Z" fill="#243E4C"/>
+  <path d="M44 53.5 L64 42 L84 53.5 L64 65 Z" fill="#ECF5F7"/>
+  <path d="M64 65 L84 53.5 L84 76.5 L64 88 Z" fill="#32606A"/>
+  <path d="M64 42 L84 53.5 L84 76.5 L64 88 L44 76.5 L44 53.5 Z M44 53.5 L64 65 L84 53.5 M64 65 L64 88" fill="none" stroke="#ECF5F7" stroke-width="3.5" stroke-linejoin="round"/>
+</svg>
