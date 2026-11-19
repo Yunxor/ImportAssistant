@@ -21,6 +21,10 @@ public:
     explicit FImportAssistantSession(TSharedRef<IImportWorkspace> InWorkspace = CreateImportWorkspace());
     void BeginBatch(const FReimportPlan& Plan);
     void CompleteBatch(const FUpdateBatchResult& Result);
+    void BeginNewImport(const TArray<UObject*>& Dependencies);
+    void CompleteNewImport(const FString& SourceFile, const TArray<UObject*>& Objects,
+        const TArray<TWeakObjectPtr<UPackage>>& ChangedPackages, bool bSuccess);
+    const TArray<FRowPtr>& GetNewImportRows() const { return NewImportRows; }
     bool HasPending() const;
     bool IsSaveBlocked() const { return !BlockReason.IsEmpty(); }
     const FString& GetBlockReason() const { return BlockReason; }
@@ -49,6 +53,8 @@ private:
     TArray<FRowPtr> AffectedRows;
     TSet<FSoftObjectPath> SuccessfulAssets;
     TSet<FName> NewBatchPackages;
+    TSet<FName> NewImportDependencies;
+    TArray<FRowPtr> NewImportRows;
     TSharedRef<IImportWorkspace> Workspace;
     FPackageRevisionTracker Revisions;
     FString BlockReason;

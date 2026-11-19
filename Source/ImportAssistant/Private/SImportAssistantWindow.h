@@ -34,9 +34,12 @@ private:
     friend class FImportAssistantSelectionCommand;
     friend class FImportAssistantAutoReimportRefreshTest;
     friend class FImportAssistantVersionRefreshTest;
+    friend class FImportNewWindowTest;
 #endif
     void AddFiles(const TArray<FString>& Added);
     FReply Browse();
+    FReply NewImport(ImportAssistant::FResultNodePtr Group);
+    bool CanNewImport() const;
     FReply Search();
     FReply Execute();
     FReply ToggleUpdate();
@@ -80,6 +83,7 @@ private:
     TUniquePtr<ImportAssistant::FAssetIndex> Index;
     ImportAssistant::FReimportQueue Queue;
     TSharedPtr<ImportAssistant::FImportAssistantSession> Session;
+    TWeakPtr<SWindow> NewImportWindow;
     bool bStandalone = false;
     ImportAssistant::FAssetPresentationCache AssetPresentation;
     ImportAssistant::FAutoReimportSnapshot AutoReimportSnapshot;

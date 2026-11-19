@@ -1,13 +1,13 @@
 # ImportAssistant
 
-检索并选择性更新同源 FBX 资产的 Unreal Engine 编辑器插件，支持 **AnimSequence、StaticMesh、SkeletalMesh**，减少一份源文件对应多个已有动画或模型时的漏更新。
+检索、选择性更新并新增导入 FBX 资产的 Unreal Engine 编辑器插件，支持 **AnimSequence、StaticMesh、SkeletalMesh**，减少一份源文件对应多个动画或模型时的漏更新。
 
 - 当前版本：`0.3.0`（Beta），单个 `Editor` 模块。
 - 已核查环境：Windows、UE 5.8.1 源码、`WGameEditor Win64 DebugGame`；未声明兼容所有 UE 版本。
-- 文档修订：2026-11-15。
-- 最近一次验证：2026-11-15（Asia/Shanghai），完整 Editor 目标及插件增量构建成功，原 51 项与新增 12 项共 **63 项自动化全部通过**。
-- 最终二进制在普通宿主与独立宿主各运行 **63 项完整回归，均 0 失败**；独立宿主同时确认主界面接管、无 Level Editor 主页签/PIE，禁用地图恢复、自动重导入和自动保存。
-- 真实保存与磁盘重新读取仅在 Saved 测试目录验证；真实 FBX 保留、实际 Perforce 签出、独立窗口鼠标拖放和退出交互仍待人工验收。
+- 文档修订：2026-11-19。
+- 最近一次验证：2026-11-19（Asia/Shanghai），完整 Editor 目标及插件增量构建成功；最终普通与独立宿主各 **69 项自动化通过，0 失败**。
+- 新增验证包含引擎自带真实 FBX 导入、自定义 Skeleton 名称、PhysicsAsset、纯动画复用骨架、保存重读和后续同源重导入；落盘仅限 Saved 测试目录。
+- 新增窗口采用非阻塞模态方式，保持引擎任务推进；窗口导入中关闭保护和完成后释放已通过自动化。实际项目 FBX、Perforce 和完整鼠标交互仍待验收。
 
 ## 快速使用
 
@@ -31,6 +31,18 @@
 启动期间 CMD 显示当前阶段和已耗时；工具窗口就绪后自动关闭 CMD，助手继续运行。启动失败时保留错误及日志路径；从已有终端调用会返回原终端。
 
 详细启动与保存边界见 [0.3 独立模式说明](G:/Projects/Perforce/WGame/Client/Plugins/ImportAssistant/Docs/ImportAssistant_V03_Standalone.md)。
+
+## 新增导入
+
+普通编辑器助手窗口与独立工具共用新增流程，不修改引擎。点击 FBX 分组右侧的 **新增…**，零匹配的分组也可操作。
+
+1. 设置 `/Game/...` 或已挂载的可写内容目录，勾选 StaticMesh、SkeletalMesh、AnimSequence。
+2. 左侧配置官方 **Interchange** 参数；单独导入动画必须选择 Skeleton。导入 SkeletalMesh 时，Skeleton 为 None 表示新建，也可选择已有骨架。
+3. 点击 **生成资产清单**，右侧列出将创建的资产。逐项填写名称和子目录，包括新建 Skeleton、PhysicsAsset、材质等依赖；名称不含 `.uasset`。
+4. 点击 **导入**。新增不覆盖已有资产或未保存包；源文件或产物变化时需要重新预览。完成后关闭新增窗口，结果标记为新增、未保存。
+5. 点击 **保存待保存资产…** 审阅并保存。已有 Skeleton 等被导入修改的包一并跟踪。新文件不会自动执行 Perforce 标记新增或提交，保存后请在版本管理工具中管理。
+
+导入前可取消；开始导入后需等待本文件完成，窗口显示活动进度，不支持强行中断。部分失败保留诊断并限制插件保存，不自动撤销内存修改。游戏正在 PIE 时禁止新增，请先停止 PIE。详见 [新增导入说明](G:/Projects/Perforce/WGame/Client/Plugins/ImportAssistant/Docs/ImportAssistant_NewImport.md)。
 
 ## 主要能力
 

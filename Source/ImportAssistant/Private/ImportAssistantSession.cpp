@@ -1,6 +1,9 @@
 #include "ImportAssistantSession.h"
 
 #include "AssetCompilingManager.h"
+#include "ImportAssistantAssetAccess.h"
+#include "ImportAssistantMatcher.h"
+#include "Editor/EditorPerProjectUserSettings.h"
 #include "HAL/FileManager.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
@@ -124,9 +127,69 @@ void FImportAssistantSession::CompleteBatch(const FUpdateBatchResult& Result)
 }
 
 bool FImportAssistantSession::HasPending() const { return !Pending.IsEmpty() || IsSaveBlocked(); }
+
+void FImportAssistantSession::BeginNewImport(const TArray<UObject*>& Dependencies)
+{
+    ++Batch;
+    NewImportDependencies.Reset();
+    NewBatchPackages.Reset();
+    for (UObject* Object : Dependencies)
+    {
+        UPackage* Package = Object->GetPackage();
+        if (!Pending.Contains(Package->GetFName())) { NewBatchPackages.Add(Package->GetFName()); }
+        NewImportDependencies.Add(Package->GetFName());
+        TrackPackage(Package, true);
+    }
+}
+
+void FImportAssistantSession::CompleteNewImport(const FString& SourceFile, const TArray<UObject*>& Objects,
+    const TArray<TWeakObjectPtr<UPackage>>& ChangedPackages, bool bSuccess)
+{
+    TSet<FName> Attributed = NewImportDependencies;
+    TSet<FName> Changed;
+    TSet<FSoftObjectPath> Owners;
+    for (UObject* Object : Objects)
+    {
+        Attributed.Add(Object->GetPackage()->GetFName());
+        TrackPackage(Object->GetPackage(), true);
+        if (!IsSupportedFbxAsset(Object)) { continue; }
+        auto Row = MakeShared<FMatchRow>();
+        Row->File = SourceFile;
+        Row->Asset = MakeRecord(FAssetData(Object), GetDefault<UEditorPerProjectUserSettings>()->DataSourceFolder.Path);
+        Row->SourceIndex = Row->Asset->Sources.IsEmpty() ? INDEX_NONE : 0;
+        Row->Reason = EMatchReason::Exact;
+        Row->Status = bSuccess ? TEXT("新增成功，尚未保存") : TEXT("新增未完整完成，禁止保存");
+        Row->ReasonTooltip = TEXT("由当前 FBX 新增导入；保留本次结果，不受检索目录与类型筛选影响。");
+        NewImportRows.Add(Row);
+        AffectedRows.Add(Row);
+        Owners.Add(Row->Asset->ObjectPath);
+        if (bSuccess) { SuccessfulAssets.Add(Row->Asset->ObjectPath); }
+    }
+    bool bUnattributed = false;
+    for (const auto& Weak : ChangedPackages)
+    {
+        if (UPackage* Package = Weak.Get(); Package && Package->IsDirty())
+        {
+            const bool bKnown = Attributed.Contains(Package->GetFName());
+            Changed.Add(Package->GetFName());
+            TrackPackage(Package, bKnown);
+            bUnattributed |= !bKnown;
+        }
+    }
+    for (FName Name : NewBatchPackages) { if (!Changed.Contains(Name)) { Pending.Remove(Name); } }
+    for (auto& Pair : Pending) { if (Pair.Value.Batches.Contains(Batch)) { Pair.Value.Owners.Append(Owners); } }
+    if ((!bSuccess && (!Objects.IsEmpty() || !Changed.IsEmpty())) || bUnattributed)
+    {
+        BlockReason = TEXT("新增导入未完整成功或存在无法归属的修改；禁止保存累计待保存内容。请检查日志并重新打开工程/独立工具。");
+    }
+    for (auto It = Pending.CreateIterator(); It; ++It) { if (!It.Value().Package->IsDirty()) { It.RemoveCurrent(); } }
+    NewBatchPackages.Reset();
+    NewImportDependencies.Reset();
+}
+
 FString FImportAssistantSession::GetSummary() const
 {
-    return IsSaveBlocked() ? BlockReason : FString::Printf(TEXT("待保存 %d 个包（含关联依赖）；更新不自动保存或签出。"), Pending.Num());
+    return IsSaveBlocked() ? BlockReason : FString::Printf(TEXT("待保存 %d 个包（含关联依赖）；导入和更新不自动保存或签出。"), Pending.Num());
 }
 
 TArray<FImportSaveEntry> FImportAssistantSession::InspectPending(FString& Error)

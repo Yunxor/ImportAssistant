@@ -2,6 +2,8 @@
 
 #include "Async/Async.h"
 #include "ImportAssistantDialogs.h"
+#include "ImportAssistantNewImport.h"
+#include "Editor.h"
 #include "HAL/FileManager.h"
 #include "Misc/PackageName.h"
 #include "ImportAssistantAssetAccess.h"
@@ -484,6 +486,12 @@ void SImportAssistantWindow::SaveSettings()
 
 SImportAssistantWindow::~SImportAssistantWindow()
 {
+    if (auto Window = NewImportWindow.Pin())
+    {
+        Window->SetContent(SNullWidget::NullWidget);
+        Window->SetRequestDestroyWindowOverride(FRequestDestroyWindowOverride());
+        FSlateApplication::Get().RequestDestroyWindow(Window.ToSharedRef());
+    }
     UPackage::PackageDirtyStateChangedEvent.Remove(DirtyStateHandle);
     SettingsView->OnFinishedChangingProperties().RemoveAll(this);
     GetMutableDefault<UEditorLoadingSavingSettings>()->OnSettingChanged().Remove(AutoReimportSettingsHandle);
@@ -568,6 +576,30 @@ FReply SImportAssistantWindow::Search()
     bShowReport = false;
     bSearchRequested = true;
     Notice = Files.IsEmpty() ? TEXT("请拖入或添加 FBX；结果仅列出实际命中的资产。") : TEXT("");
+    return FReply::Handled();
+}
+
+bool SImportAssistantWindow::CanNewImport() const
+{
+    return CanClose() && !Session->IsSaveBlocked() && !(GEditor && GEditor->PlayWorld) && !UInterchangeManager::IsImporting();
+}
+
+FReply SImportAssistantWindow::NewImport(FResultNodePtr Group)
+{
+    if (!CanNewImport()) { return FReply::Handled(); }
+    FString Destination = ActiveRoots.IsEmpty() ? TEXT("/Game") : ActiveRoots[0].ToString();
+    for (const auto& Scope : FileScopes)
+    {
+        if (Scope.File == Group->File && !Scope.TemplateRoots.IsEmpty()) { Destination = Scope.TemplateRoots[0]; break; }
+    }
+    auto Job = MakeShared<FNewImportJob>(Group->File, Session.ToSharedRef());
+    Job->Destination = Destination;
+    bPreparingUpdate = true;
+    NewImportWindow = ShowNewImportDialog(Job, FSimpleDelegate::CreateSPLambda(this, [this]
+    {
+        NewImportWindow.Reset(); bPreparingUpdate = false; Search();
+    }));
+    if (!NewImportWindow.IsValid()) { bPreparingUpdate = false; Notice = TEXT("当前无法打开新增窗口，请稍后重试。"); }
     return FReply::Handled();
 }
 
@@ -754,6 +786,10 @@ TSharedRef<ITableRow> SImportAssistantWindow::GenerateRow(FResultNodePtr Node, c
                     .OverflowPolicy(ETextOverflowPolicy::Ellipsis).ToolTipText(FText::FromString(Node->Tooltip))]
                 + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
                 [SNew(STextBlock).Text(FText::FromString(FString::Printf(TEXT("%d 个资产"), Count)))]
+                + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(12, 0, 0, 0)
+                [SNew(SButton).Tag(TEXT("ImportAssistant.NewImport")).Text(FText::FromString(TEXT("新增…")))
+                    .ToolTipText(FText::FromString(TEXT("从本组 FBX 新增资产；配置官方导入参数、目录和名称。请先结束 PIE 或其他导入。")))
+                    .IsEnabled(this, &SImportAssistantWindow::CanNewImport).OnClicked(this, &SImportAssistantWindow::NewImport, Node)]
             ]
             + SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)
             [SNew(STextBlock).Text(FText::FromString(TEXT("自动重导入：") + Node->AutoReimport.Label))
@@ -777,6 +813,14 @@ void SImportAssistantWindow::GetResultChildren(FResultNodePtr Node, TArray<FResu
 
 void SImportAssistantWindow::RebuildGroups(bool bPending)
 {
+    // 本会话新建资产立即可见，包括尚未保存或位于当前检索范围外的产物。
+    for (const auto& Added : Session->GetNewImportRows())
+    {
+        if (!Files.Contains(Added->File)) { continue; }
+        auto* Existing = Rows.FindByPredicate([&Added](const auto& Row) { return Row->Key() == Added->Key(); });
+        if (!Existing) { Rows.Add(Added); }
+        else if ((*Existing)->Status.IsEmpty()) { (*Existing)->Status = Added->Status; }
+    }
     TMap<FString, bool> Expansion;
     for (const FResultNodePtr& Group : Groups) { Expansion.Add(Group->File, Tree->IsItemExpanded(Group)); }
     Groups = BuildResultGroups(Files, Rows, bPending, FileScopes, AutoReimportFiles);

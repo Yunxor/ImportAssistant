@@ -8,6 +8,10 @@
     "CanContainContent": false,
     "EnabledByDefault": true,
     "IsBetaVersion": true,
+    "Plugins": [
+        { "Name": "Interchange", "Enabled": true },
+        { "Name": "InterchangeEditor", "Enabled": true }
+    ],
     "Modules": [ 
         { 
             "Name": "ImportAssistant", 

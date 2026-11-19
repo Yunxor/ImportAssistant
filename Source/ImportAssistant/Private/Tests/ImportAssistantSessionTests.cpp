@@ -386,4 +386,27 @@ bool FImportSessionRealSaveTest::RunTest(const FString&)
     FPackageName::UnRegisterMountPoint(Mount, Directory + TEXT("/"));
     return true;
 }
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FImportNewSessionFailureTest, "ImportAssistant.NewImport.PartialFailureAndDependencies", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FImportNewSessionFailureTest::RunTest(const FString&)
+{
+    FSessionFixture Fixture(2);
+    Fixture.Session.BeginNewImport({Fixture.Objects[0].Get()});
+    Fixture.Session.CompleteNewImport(TEXT("Test.fbx"), {}, {}, false);
+    TestFalse(TEXT("未产生修改的失败不阻断保存"), Fixture.Session.HasPending());
+    Fixture.Session.BeginNewImport({Fixture.Objects[0].Get()});
+    Fixture.Objects[0]->MarkPackageDirty(); Fixture.Objects[1]->MarkPackageDirty();
+    Fixture.Session.CompleteNewImport(TEXT("Test.fbx"), {Fixture.Objects[1].Get()},
+        {Fixture.Objects[0]->GetPackage(), Fixture.Objects[1]->GetPackage()}, false);
+    FString Error;
+    TestEqual(TEXT("失败仍保留新产物和被修改依赖"), Fixture.Session.InspectPending(Error).Num(), 2);
+    TestTrue(TEXT("部分创建禁止保存"), Fixture.Session.IsSaveBlocked());
+    TestFalse(TEXT("失败状态不会写盘"), Fixture.Session.SavePending(Error));
+    TestEqual(TEXT("未调用工作区保存"), Fixture.Workspace->Saves, 0);
+    FSessionFixture Unknown(2);
+    Unknown.Session.BeginNewImport({});
+    Unknown.Objects[0]->MarkPackageDirty(); Unknown.Objects[1]->MarkPackageDirty();
+    Unknown.Session.CompleteNewImport(TEXT("Test.fbx"), {Unknown.Objects[0].Get()}, {Unknown.Objects[1]->GetPackage()}, true);
+    TestTrue(TEXT("未知脏包不自动归为新增依赖"), Unknown.Session.IsSaveBlocked());
+    return true;
+}
 #endif
