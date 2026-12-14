@@ -67,7 +67,7 @@ bool UImportAssistantSettings::LoadFromFile(const FString& Filename, FString& Ou
     bIncludeAnimations = bIncludeStaticMeshes = bIncludeSkeletalMeshes = true;
     FLoadConfigParams Params;
     Params.ConfigClass = GetClass();
-    Params.OverrideFile = &File;
+    Params.OverrideFile_NoThreadSafety = &File;
     LoadConfig(Params);
     OutError.Reset();
     return true;

@@ -33,7 +33,7 @@ bool CheckImportEditorProcesses(const FString& ProjectFile, FString& Error)
     const FString FullProject = FPaths::ConvertRelativePathToFull(ProjectFile).Replace(TEXT("\\"), TEXT("/")).ToLower();
     // ProcessCommandLineInformation 直接读取目标命令行，既不注入也不写入其他进程；无法读取则拒绝独立启动。
     using FQueryProcess = LONG (NTAPI*)(HANDLE, ULONG, void*, ULONG, ULONG*);
-    auto Query = reinterpret_cast<FQueryProcess>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtQueryInformationProcess"));
+    const auto Query = reinterpret_cast<FQueryProcess>(FPlatformProcess::GetDllExport(GetModuleHandleW(L"ntdll.dll"), TEXT("NtQueryInformationProcess")));
     struct FUnicodeString { USHORT Length, MaximumLength; wchar_t* Buffer; };
     for (FPlatformProcess::FProcEnumerator It; It.MoveNext();)
     {
